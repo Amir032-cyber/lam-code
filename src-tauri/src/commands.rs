@@ -166,10 +166,18 @@ fn walk(root: &Path, dir: &Path, out: &mut ProjectFiles) -> Result<(), String> {
         }
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Ok(meta) = entry.metadata() else { continue };
-        if meta.file_type().is_symlink() {
+        // DirEntry::metadata follows symlinks, so inspect the entry itself first.
+        let Ok(file_type) = entry.file_type() else { continue };
+        if file_type.is_symlink() {
             continue;
         }
+        // Recheck the resolved path before descending or reading, in case an entry
+        // points outside the selected workspace.
+        let Ok(real_path) = path.canonicalize() else { continue };
+        if !real_path.starts_with(root) {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
         let Some(rel) = relative(root, &path) else { continue };
         if meta.is_dir() {
             if IGNORED_DIRS.contains(&name.as_str()) {
